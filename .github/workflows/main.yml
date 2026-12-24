@@ -1,0 +1,56 @@
+name: Windows RDP (CRD)
+
+on:
+  workflow_dispatch:
+    inputs:
+      crd_command:
+        description: 'Cole o comando PowerShell do Chrome Remote Desktop aqui'
+        required: true
+        type: string
+
+jobs:
+  windows-crd:
+    runs-on: windows-latest
+    timeout-minutes: 345 # 5h45 de teto (o limite do GitHub é 6h)
+
+    steps:
+      - name: Baixar e instalar Chrome Remote Desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Installer = Join-Path $env:TEMP 'chromeremotedesktophost.msi'
+          Invoke-WebRequest -Uri 'https://dl.google.com/edgedl/chrome-remote-desktop/chromeremotedesktophost.msi' -OutFile $Installer
+          $proc = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$Installer`" /qn /norestart"
+          Remove-Item $Installer -Force -ErrorAction SilentlyContinue
+          if ($proc.ExitCode -ne 0) {
+            throw "Erro ao instalar o CRD. ExitCode: $($proc.ExitCode)"
+          }
+          Write-Host "CRD instalado com sucesso."
+
+      - name: Configurar e iniciar CRD (PIN 123456)
+        shell: pwsh
+        env:
+          CRD_COMMAND: ${{ inputs.crd_command }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cmd = $env:CRD_COMMAND.Trim()
+          if ([string]::IsNullOrWhiteSpace($cmd)) {
+            throw 'O campo crd_command está vazio.'
+          }
+
+          # Troca qualquer --pin existente para 123456 ou adiciona no final
+          if ($cmd -match '--pin=') {
+            $cmd = $cmd -replace '--pin=("[^"]*"|\S+)', '--pin=123456'
+          } else {
+            $cmd = "$cmd --pin=123456"
+          }
+
+          Write-Host "Iniciando serviço do Chrome Remote Desktop..."
+          Invoke-Expression $cmd
+
+      - name: Manter VM ligada por 5h30
+        shell: pwsh
+        run: |
+          Write-Host "VM pronta! Conecte em remotedesktop.google.com/access com o PIN: 123456"
+          # 5h30 = 19800 segundos
+          Start-Sleep -Seconds 19800
